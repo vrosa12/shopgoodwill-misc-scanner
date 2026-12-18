@@ -1,0 +1,683 @@
+{
+  "schema_version": "1.0",
+  "workflow_name": "misc_optics_knives_hanover_pa",
+  "description": "ShopGoodwill Miscellaneous (113), Binoculars & Optics (447), and Pocket Knives (379) scanner config tailored for eBay resale (with local PA/MD flag for heavy lab microscopes).",
+  "source": {
+    "platform": "shopgoodwill",
+    "category_ids": [113, 447, 379],
+    "category_names": {
+      "113": "Miscellaneous",
+      "447": "Binoculars & Optics",
+      "379": "Pocket Knives"
+    },
+    "api_search_endpoint": "https://buyerapi.shopgoodwill.com/api/Search/ItemListing",
+    "api_item_detail_endpoint": "https://buyerapi.shopgoodwill.com/api/ItemDetail/GetItemDetailModelByItemId/{item_id}",
+    "pages_per_category": 5,
+    "page_size": 40,
+    "sort_column": 1,
+    "sort_descending": false,
+    "min_hours_remaining": 1.0,
+    "max_detail_enrichments": 110,
+    "request_delay_seconds": 0.45
+  },
+  "buyer_profile": {
+    "home_zip": "17331",
+    "home_city": "Hanover, PA",
+    "local_pickup_allowlist_states": ["PA", "MD"],
+    "local_pickup_allowlist_cities": [
+      "Hanover",
+      "York",
+      "Gettysburg",
+      "Lancaster",
+      "Harrisburg",
+      "Carlisle",
+      "Chambersburg",
+      "Westminster",
+      "Frederick",
+      "Hagerstown",
+      "Baltimore",
+      "Towson",
+      "Cockeysville",
+      "Mechanicsburg",
+      "Camp Hill",
+      "New Oxford",
+      "Spring Grove",
+      "Littlestown"
+    ]
+  },
+  "ranking": {
+    "primary_metric": "net_profit_usd",
+    "top_n": 100,
+    "min_net_profit_usd_alert": 35,
+    "min_roi_pct": 35,
+    "risk_haircut_cap": 0.65
+  },
+  "ebay_api": {
+    "enabled_if_credentials_present": true,
+    "active_listing_discount_factor": 0.72,
+    "min_sample_size": 3,
+    "max_queries_per_run": 40
+  },
+  "channels": {
+    "ebay": {
+      "fee_pct": 0.136,
+      "per_order_fee_usd": 0.40,
+      "weight_shipping_tiers_usd": [
+        { "max_lbs": 1.0, "cost_usd": 7.50 },
+        { "max_lbs": 3.0, "cost_usd": 11.50 },
+        { "max_lbs": 6.0, "cost_usd": 16.00 },
+        { "max_lbs": 12.0, "cost_usd": 24.00 },
+        { "max_lbs": 25.0, "cost_usd": 38.00 }
+      ],
+      "default_outbound_shipping_usd": 12.00
+    },
+    "fb_marketplace_local": {
+      "fee_pct": 0.0,
+      "per_order_fee_usd": 0.0,
+      "default_outbound_shipping_usd": 0.0
+    }
+  },
+  "bait_filter": {
+    "enabled": true,
+    "bait_price_min_usd": 48.0,
+    "bait_price_max_usd": 52.0,
+    "one_cent_shipping_max_usd": 0.05,
+    "require_target_brand_match": true
+  },
+  "bulk_traps": {
+    "mixed_binocular_max_weight_lbs": 15.0,
+    "premium_optics_override_keywords": [
+      "leupold",
+      "zeiss",
+      "leica",
+      "swarovski",
+      "vortex",
+      "monarch",
+      "action ex",
+      "bausch & lomb",
+      "bausch and lomb",
+      "discoverer",
+      "zephyr",
+      "bushnell pro",
+      "atn",
+      "sionyx",
+      "lefils",
+      "chevalier"
+    ]
+  },
+  "sub_lanes": [
+    {
+      "id": "premium_folding_knives",
+      "label": "Premium Folding Knives (379)",
+      "category_group": "knives",
+      "preferred_channel": "ebay",
+      "liquidity": "very_high",
+      "turnaround_days": 5,
+      "default_weight_lbs": 0.5,
+      "default_inbound_shipping_usd": 9.50,
+      "default_resale_usd": 135.00,
+      "maker_keywords": [
+        "benchmade",
+        "spyderco",
+        "zero tolerance",
+        "zt ",
+        "zt0",
+        "we knife",
+        "civivi",
+        "kizer",
+        "cjrb"
+      ],
+      "conservative_resale_benchmarks_usd": {
+        "benchmade": 165,
+        "spyderco": 145,
+        "zero tolerance": 185,
+        "we knife": 155,
+        "civivi": 65,
+        "kizer": 75,
+        "cjrb": 55
+      }
+    },
+    {
+      "id": "buck_110_112_usa",
+      "label": "Buck 110 / 112 USA (379)",
+      "category_group": "knives",
+      "preferred_channel": "ebay",
+      "liquidity": "very_high",
+      "turnaround_days": 7,
+      "default_weight_lbs": 0.75,
+      "default_inbound_shipping_usd": 9.50,
+      "default_resale_usd": 75.00,
+      "maker_keywords": [
+        "buck 110",
+        "buck 112",
+        "buck usa",
+        "2-dot",
+        "3-dot",
+        "two dot",
+        "three dot"
+      ],
+      "conservative_resale_benchmarks_usd": {
+        "2-dot": 110,
+        "3-dot": 95,
+        "buck 110": 75,
+        "buck 112": 70
+      }
+    },
+    {
+      "id": "case_xx_and_lots",
+      "label": "Case XX Pocket Knives / Lots (379)",
+      "category_group": "knives",
+      "preferred_channel": "ebay",
+      "liquidity": "very_high",
+      "turnaround_days": 7,
+      "default_weight_lbs": 0.75,
+      "default_inbound_shipping_usd": 10.00,
+      "default_resale_usd": 95.00,
+      "maker_keywords": [
+        "case xx",
+        "w.r. case",
+        "wr case",
+        "case tested",
+        "case knife",
+        "case pocket knife"
+      ],
+      "conservative_resale_benchmarks_usd": {
+        "lot": 145,
+        "tested": 135,
+        "single": 70
+      }
+    },
+    {
+      "id": "schrade_old_timer_uncle_henry",
+      "label": "Schrade / Old Timer / Uncle Henry USA (379)",
+      "category_group": "knives",
+      "preferred_channel": "ebay",
+      "liquidity": "high",
+      "turnaround_days": 10,
+      "default_weight_lbs": 0.6,
+      "default_inbound_shipping_usd": 9.50,
+      "default_resale_usd": 58.00,
+      "maker_keywords": [
+        "schrade",
+        "old timer",
+        "uncle henry",
+        "schrade walden"
+      ],
+      "conservative_resale_benchmarks_usd": {
+        "lot": 95,
+        "walden": 75,
+        "single": 48
+      }
+    },
+    {
+      "id": "leatherman_multitools",
+      "label": "Leatherman Multi-Tools incl. 'Lettermen' (379)",
+      "category_group": "knives",
+      "preferred_channel": "ebay",
+      "liquidity": "very_high",
+      "turnaround_days": 5,
+      "default_weight_lbs": 0.85,
+      "default_inbound_shipping_usd": 10.00,
+      "default_resale_usd": 78.00,
+      "maker_keywords": [
+        "leatherman",
+        "lettermen",
+        "leatherman wave",
+        "leatherman surge",
+        "leatherman charge",
+        "leatherman arc",
+        "leatherman signal",
+        "leatherman skeletool"
+      ],
+      "conservative_resale_benchmarks_usd": {
+        "arc": 175,
+        "charge": 120,
+        "surge": 105,
+        "wave": 82,
+        "lettermen": 80,
+        "default": 68
+      }
+    },
+    {
+      "id": "kershaw_usa",
+      "label": "Kershaw USA / Launch / Blur (379)",
+      "category_group": "knives",
+      "preferred_channel": "ebay",
+      "liquidity": "high",
+      "turnaround_days": 8,
+      "default_weight_lbs": 0.5,
+      "default_inbound_shipping_usd": 9.50,
+      "default_resale_usd": 72.00,
+      "maker_keywords": [
+        "kershaw launch",
+        "kershaw blur",
+        "kershaw leek",
+        "kershaw usa",
+        "kershaw knockout",
+        "kershaw"
+      ],
+      "conservative_resale_benchmarks_usd": {
+        "launch": 105,
+        "blur": 72,
+        "leek": 52,
+        "default": 60
+      }
+    },
+    {
+      "id": "gerber_vintage_usa",
+      "label": "Gerber Vintage USA (379)",
+      "category_group": "knives",
+      "preferred_channel": "ebay",
+      "liquidity": "high",
+      "turnaround_days": 10,
+      "default_weight_lbs": 0.75,
+      "default_inbound_shipping_usd": 10.00,
+      "default_resale_usd": 70.00,
+      "maker_keywords": [
+        "gerber usa",
+        "vintage gerber",
+        "gerber bolt action",
+        "gerber magnum",
+        "gerber gator",
+        "gerber multi-plier",
+        "gerber mark"
+      ],
+      "conservative_resale_benchmarks_usd": {
+        "mark": 165,
+        "magnum": 105,
+        "default": 68
+      }
+    },
+    {
+      "id": "victorinox_alox_lots",
+      "label": "Victorinox Swiss Army / Alox / 3+ Lots (379)",
+      "category_group": "knives",
+      "preferred_channel": "ebay",
+      "liquidity": "very_high",
+      "turnaround_days": 6,
+      "default_weight_lbs": 0.75,
+      "default_inbound_shipping_usd": 9.50,
+      "default_resale_usd": 65.00,
+      "maker_keywords": [
+        "victorinox alox",
+        "swiss army alox",
+        "victorinox",
+        "swiss army knife",
+        "swiss champ",
+        "swisschamp",
+        "swisstool"
+      ],
+      "conservative_resale_benchmarks_usd": {
+        "alox": 75,
+        "swisstool": 115,
+        "swisschamp": 70,
+        "lot": 90,
+        "default": 48
+      }
+    },
+    {
+      "id": "vintage_scouting_camillus_kutmaster",
+      "label": "Vintage Scouting / Kutmaster / Camillus / Wester Bros (379)",
+      "category_group": "knives",
+      "preferred_channel": "ebay",
+      "liquidity": "medium_high",
+      "turnaround_days": 14,
+      "default_weight_lbs": 0.7,
+      "default_inbound_shipping_usd": 10.00,
+      "default_resale_usd": 65.00,
+      "maker_keywords": [
+        "boy scout knife",
+        "bsa knife",
+        "scouting knife",
+        "kutmaster",
+        "camillus",
+        "wester bros",
+        "ulster usa",
+        "imperial prov"
+      ],
+      "conservative_resale_benchmarks_usd": {
+        "lot": 105,
+        "wester bros": 85,
+        "default": 58
+      }
+    },
+    {
+      "id": "leupold_optics",
+      "label": "Leupold Optics (447)",
+      "category_group": "optics",
+      "preferred_channel": "ebay",
+      "liquidity": "very_high",
+      "turnaround_days": 7,
+      "default_weight_lbs": 2.0,
+      "default_inbound_shipping_usd": 14.00,
+      "default_resale_usd": 220.00,
+      "maker_keywords": [
+        "leupold",
+        "vari-x",
+        "vx-freedom",
+        "vx-3",
+        "mark 4"
+      ],
+      "conservative_resale_benchmarks_usd": {
+        "default": 220
+      }
+    },
+    {
+      "id": "nikon_binoculars",
+      "label": "Nikon Action / Action EX / Prostaff / Monarch (447)",
+      "category_group": "optics",
+      "preferred_channel": "ebay",
+      "liquidity": "high",
+      "turnaround_days": 9,
+      "default_weight_lbs": 2.5,
+      "default_inbound_shipping_usd": 14.00,
+      "default_resale_usd": 115.00,
+      "maker_keywords": [
+        "nikon monarch",
+        "nikon prostaff",
+        "nikon action ex",
+        "nikon action",
+        "nikon binoculars",
+        "nikon aculon"
+      ],
+      "conservative_resale_benchmarks_usd": {
+        "monarch": 175,
+        "action ex": 120,
+        "prostaff": 95,
+        "action": 75,
+        "default": 90
+      }
+    },
+    {
+      "id": "bausch_lomb_optics",
+      "label": "Bausch & Lomb Roof-Prism / Discoverer / Zephyr (447)",
+      "category_group": "optics",
+      "preferred_channel": "ebay",
+      "liquidity": "high",
+      "turnaround_days": 12,
+      "default_weight_lbs": 2.5,
+      "default_inbound_shipping_usd": 15.00,
+      "default_resale_usd": 135.00,
+      "maker_keywords": [
+        "bausch & lomb discoverer",
+        "bausch & lomb zephyr",
+        "bausch and lomb",
+        "bausch & lomb",
+        "waterproof roof prism"
+      ],
+      "conservative_resale_benchmarks_usd": {
+        "zephyr": 180,
+        "discoverer": 145,
+        "default": 115
+      }
+    },
+    {
+      "id": "euro_premium_optics",
+      "label": "Redfield / Weaver / Zeiss / Leica / Swarovski / Vortex (447)",
+      "category_group": "optics",
+      "preferred_channel": "ebay",
+      "liquidity": "very_high",
+      "turnaround_days": 7,
+      "default_weight_lbs": 2.2,
+      "default_inbound_shipping_usd": 14.00,
+      "default_resale_usd": 240.00,
+      "maker_keywords": [
+        "swarovski",
+        "leica",
+        "carl zeiss",
+        "zeiss",
+        "vortex",
+        "redfield",
+        "weaver"
+      ],
+      "conservative_resale_benchmarks_usd": {
+        "swarovski": 420,
+        "leica": 360,
+        "zeiss": 280,
+        "vortex": 165,
+        "redfield": 120,
+        "weaver": 100
+      }
+    },
+    {
+      "id": "night_vision_rangefinders",
+      "label": "Night Vision & Rangefinders (447)",
+      "category_group": "optics",
+      "preferred_channel": "ebay",
+      "liquidity": "high",
+      "turnaround_days": 10,
+      "default_weight_lbs": 1.8,
+      "default_inbound_shipping_usd": 13.00,
+      "default_resale_usd": 160.00,
+      "maker_keywords": [
+        "bushnell pro",
+        "firefield",
+        "atn",
+        "sionyx",
+        "night vision",
+        "rangefinder",
+        "laser rangefinder"
+      ],
+      "conservative_resale_benchmarks_usd": {
+        "sionyx": 280,
+        "atn": 240,
+        "bushnell pro": 185,
+        "firefield": 130,
+        "default": 125
+      }
+    },
+    {
+      "id": "french_opera_glasses",
+      "label": "Antique French Opera Glasses (447 / 113)",
+      "category_group": "optics",
+      "preferred_channel": "ebay",
+      "liquidity": "medium_high",
+      "turnaround_days": 18,
+      "default_weight_lbs": 1.0,
+      "default_inbound_shipping_usd": 11.00,
+      "default_resale_usd": 95.00,
+      "maker_keywords": [
+        "lefils paris",
+        "lefils",
+        "chevalier",
+        "mother of pearl opera",
+        "mother-of-pearl opera",
+        "french opera glasses",
+        "opera glasses"
+      ],
+      "conservative_resale_benchmarks_usd": {
+        "lefils": 135,
+        "chevalier": 130,
+        "mother": 105,
+        "default": 80
+      }
+    },
+    {
+      "id": "lab_microscopes",
+      "label": "AmScope / Olympus / Nikon Lab Microscopes (113)",
+      "category_group": "misc_sleeper",
+      "preferred_channel": "ebay",
+      "heavy_local_channel": "fb_marketplace_local",
+      "heavy_weight_threshold_lbs": 14.0,
+      "liquidity": "high",
+      "turnaround_days": 14,
+      "default_weight_lbs": 14.0,
+      "default_inbound_shipping_usd": 28.00,
+      "default_resale_usd": 260.00,
+      "maker_keywords": [
+        "amscope",
+        "olympus microscope",
+        "nikon microscope",
+        "trinocular",
+        "boom stand microscope",
+        "stereo microscope",
+        "lab microscope"
+      ],
+      "conservative_resale_benchmarks_usd": {
+        "trinocular": 320,
+        "boom": 290,
+        "olympus": 270,
+        "nikon": 270,
+        "amscope": 210,
+        "default": 220
+      }
+    },
+    {
+      "id": "vintage_hobby_catalogs",
+      "label": "Vintage Train / Hobby Dealer Catalogs (113)",
+      "category_group": "misc_sleeper",
+      "preferred_channel": "ebay",
+      "liquidity": "medium_high",
+      "turnaround_days": 16,
+      "default_weight_lbs": 1.2,
+      "default_inbound_shipping_usd": 9.50,
+      "default_resale_usd": 68.00,
+      "maker_keywords": [
+        "lionel catalog",
+        "american flyer catalog",
+        "lego dealer catalog",
+        "train catalog",
+        "hobby catalog",
+        "lionel dealer"
+      ],
+      "conservative_resale_benchmarks_usd": {
+        "american flyer": 85,
+        "lego dealer": 95,
+        "lionel": 65,
+        "default": 60
+      }
+    },
+    {
+      "id": "misc_premium_optics_fallback",
+      "label": "Other Vintage Precision Optics (113 / 447)",
+      "category_group": "optics",
+      "preferred_channel": "ebay",
+      "liquidity": "medium",
+      "turnaround_days": 18,
+      "default_weight_lbs": 2.5,
+      "default_inbound_shipping_usd": 14.00,
+      "default_resale_usd": 115.00,
+      "maker_keywords": [
+        "spotting scope",
+        "surveyor transit",
+        "theodolite",
+        "fujinon",
+        "steiner"
+      ],
+      "conservative_resale_benchmarks_usd": {
+        "steiner": 190,
+        "fujinon": 180,
+        "theodolite": 200,
+        "default": 110
+      }
+    }
+  ],
+  "exclusions": {
+    "hard_exclude_keywords": [
+      "ozark trail",
+      "husky",
+      "guidesman",
+      "frost cutlery",
+      "tac-force",
+      "tac force",
+      "wartech",
+      "mossy oak",
+      "maxam",
+      "star q",
+      "dakota",
+      "northern industrial",
+      "master usa",
+      "skull",
+      "dragon",
+      "wolf",
+      "american flag",
+      "stellar",
+      "zip",
+      "empire",
+      "sears",
+      "focal",
+      "vivitar",
+      "barska",
+      "tasco 7x35",
+      "brookstone",
+      "konus",
+      "orca",
+      "mogo",
+      "hiutact",
+      "auriol",
+      "sharper image",
+      "200x22",
+      "16x52",
+      "grab bag",
+      "watch band",
+      "keychain lot",
+      "seashell",
+      "crafting magazine"
+    ]
+  },
+  "risk_flags": [
+    {
+      "flag": "CONDITION_DAMAGE",
+      "keywords": [
+        "broken",
+        "damaged",
+        "cracked",
+        "crack",
+        "chipped",
+        "chip",
+        "bent tip",
+        "broken tip",
+        "foggy",
+        "haze",
+        "fungus",
+        "double vision",
+        "collimation",
+        "rusted",
+        "rust"
+      ],
+      "resale_haircut_pct": 0.35,
+      "severity": "high"
+    },
+    {
+      "flag": "UNTESTED_OR_PARTS",
+      "keywords": [
+        "untested",
+        "as-is",
+        "as is",
+        "for parts",
+        "missing parts",
+        "missing blade",
+        "missing eyepiece",
+        "no charger",
+        "incomplete",
+        "not working"
+      ],
+      "resale_haircut_pct": 0.30,
+      "severity": "high"
+    },
+    {
+      "flag": "LOCAL_PICKUP_ONLY",
+      "keywords": [
+        "local pickup only",
+        "in store pick up",
+        "in-store pick up",
+        "store pick up only",
+        "pickup only",
+        "pick up only",
+        "no shipping"
+      ],
+      "action": "allow_only_if_seller_in_local_allowlist",
+      "severity": "high"
+    },
+    {
+      "flag": "BULK_OPTICS_CHECK",
+      "keywords": [
+        "binocular lot",
+        "lot of binoculars",
+        "mixed binoculars"
+      ],
+      "resale_haircut_pct": 0.15,
+      "severity": "medium"
+    }
+  ]
+}

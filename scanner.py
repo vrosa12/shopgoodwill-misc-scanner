@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
-"""Read-only ShopGoodwill Misc (113), Binoculars & Optics (447), and Pocket Knives (379) scanner.
+"""Read-only ShopGoodwill Misc (113), Binoculars & Optics (447), and Pocket Knives (379) scanner — v2.
 
-Outputs a formula-driven Excel workbook ranked primarily by estimated
-net dollar ($) profit after fees, shipping by weight, and risk haircuts.
-Never places bids or buys anything.
+v2 upgrades:
+- Realistic weight + distance-zone inbound freight fallback to Hanover, PA (17331)
+  whenever ShopGoodwill returns $0.00 or missing shipping (preserving true $0.01 promos).
+- Expanded pagination depth (379: 6p, 447: 15p, 113: 15p) and Pass-2 cap (260).
+- Expanded target brands/sleepers (CRKT, Cold Steel, SOG, Ka-Bar, Boker, GEC, Steiner,
+  Pentax, Canon IS, Celestron, Bushnell Elite/Legend/Trophy, Garmin, Fluke, Reconyx, etc.).
+- Strict noise/profit filters: min_profit_usd floor, French-only opera glasses,
+  2+/named Victorinox lot check, and no unbranded spotting scope matches.
+- Added Listing Type (Auction vs. BIN) column with intact dynamic Excel formulas.
 """
 
 from __future__ import annotations
@@ -166,23 +172,22 @@ def extract_search_items(payload: Optional[Dict[str, Any]]) -> List[Dict[str, An
     return []
 
 
-def fetch_listings_multi_category(
-    session: requests.Session,
-    config: Dict[str, Any],
-) -> List[Dict[str, Any]]:
+def fetch_listings_multi_category(session: requests.Session, config: Dict[str, Any]) -> List[Dict[str, Any]]:
     source = config["source"]
     url = source["api_search_endpoint"]
     cat_ids = [int(c) for c in source["category_ids"]]
     cat_names = source.get("category_names", {})
-    pages = int(source.get("pages_per_category", 5))
+    pages_map = source.get("pages_per_category_map", {})
+    default_pages = int(source.get("pages_per_category", 15))
     page_size = int(source.get("page_size", 40))
-    delay = float(source.get("request_delay_seconds", 0.45))
+    delay = float(source.get("request_delay_seconds", 0.35))
 
     all_items: List[Dict[str, Any]] = []
     seen_ids = set()
 
     for cat_id in cat_ids:
         cat_label = cat_names.get(str(cat_id), str(cat_id))
+        pages = int(pages_map.get(str(cat_id), default_pages))
         for page in range(1, pages + 1):
             body = {
                 "isSize": False,
@@ -233,7 +238,7 @@ def fetch_listings_multi_category(
                 row["_source_category_name"] = cat_label
                 all_items.append(row)
                 added += 1
-            print(f"[INFO] Cat {cat_id} ({cat_label}) p{page}: {len(items)} fetched, {added} new (total {len(all_items)})")
+            print(f"[INFO] Cat {cat_id} ({cat_label}) p{page}/{pages}: {len(items)} fetched, {added} new (total {len(all_items)})")
             if len(items) < page_size:
                 break
             time.sleep(delay)
@@ -244,33 +249,17 @@ def fetch_listings_multi_category(
 def parse_detail_fields(detail: Dict[str, Any]) -> Dict[str, Any]:
     city = get_nested(
         detail,
-        ("sellerCity",),
-        ("city",),
-        ("pickupCity",),
-        ("storeCity",),
-        ("seller", "city"),
-        ("sellerInfo", "city"),
-        ("location", "city"),
-        ("sellerLocation", "city"),
+        ("sellerCity",), ("city",), ("pickupCity",), ("storeCity",),
+        ("seller", "city"), ("sellerInfo", "city"), ("location", "city"), ("sellerLocation", "city"),
     )
     state = get_nested(
         detail,
-        ("sellerState",),
-        ("state",),
-        ("pickupState",),
-        ("storeState",),
-        ("seller", "state"),
-        ("sellerInfo", "state"),
-        ("location", "state"),
-        ("sellerLocation", "state"),
+        ("sellerState",), ("state",), ("pickupState",), ("storeState",),
+        ("seller", "state"), ("sellerInfo", "state"), ("location", "state"), ("sellerLocation", "state"),
     )
     seller_name = get_nested(
         detail,
-        ("sellerCompanyName",),
-        ("sellerName",),
-        ("seller", "companyName"),
-        ("seller", "name"),
-        ("sellerInfo", "name"),
+        ("sellerCompanyName",), ("sellerName",), ("seller", "companyName"), ("seller", "name"), ("sellerInfo", "name"),
     )
     raw_loc = get_nested(detail, ("sellerLocation",), ("location",))
     if (not city or not state) and isinstance(raw_loc, str):
@@ -290,61 +279,48 @@ def parse_detail_fields(detail: Dict[str, Any]) -> Dict[str, Any]:
     weight_lbs = to_float(
         get_nested(
             detail,
-            ("weight",),
-            ("shippingWeight",),
-            ("packageWeight",),
-            ("itemWeight",),
-            ("actualWeight",),
-            ("shippingInfo", "weight"),
+            ("weight",), ("shippingWeight",), ("packageWeight",),
+            ("itemWeight",), ("actualWeight",), ("shippingInfo", "weight"),
         ),
         None,
     )
     handling_fee = to_float(
         get_nested(
             detail,
-            ("handlingPrice",),
-            ("handlingFee",),
-            ("shippingInfo", "handlingPrice"),
-            ("shippingInfo", "handlingFee"),
+            ("handlingPrice",), ("handlingFee",),
+            ("shippingInfo", "handlingPrice"), ("shippingInfo", "handlingFee"),
         ),
         0.0,
     )
     shipping_price = to_float(
         get_nested(
             detail,
-            ("shippingPrice",),
-            ("displayShippingPrice",),
-            ("estimatedShipping",),
-            ("shippingCost",),
-            ("shippingInfo", "shippingPrice"),
+            ("shippingPrice",), ("displayShippingPrice",), ("estimatedShipping",),
+            ("shippingCost",), ("shippingInfo", "shippingPrice"),
         ),
         None,
     )
-    description = strip_html(
+    one_cent_flag = to_bool(
         get_nested(
             detail,
-            ("description",),
-            ("itemDescription",),
-            ("additionalInfo",),
-            ("sellerDescription",),
+            ("isOneCentShipping",), ("oneCentShipping",), ("isPennyShipping",), ("shippingInfo", "isOneCentShipping"),
         )
+    )
+    buy_now_price = to_float(
+        get_nested(detail, ("buyNowPrice",), ("binPrice",)),
+        0.0,
+    )
+    is_bin = to_bool(get_nested(detail, ("isBuyNow",), ("buyNowOnly",))) or (
+        buy_now_price is not None and buy_now_price > 0 and to_int(detail.get("numBids"), 0) == 0 and to_bool(detail.get("isFixedPrice"))
+    )
+    description = strip_html(
+        get_nested(detail, ("description",), ("itemDescription",), ("additionalInfo",), ("sellerDescription",))
     )
     condition = strip_html(
-        get_nested(
-            detail,
-            ("condition",),
-            ("conditionName",),
-            ("itemCondition",),
-        )
+        get_nested(detail, ("condition",), ("conditionName",), ("itemCondition",))
     )
     pickup_only = to_bool(
-        get_nested(
-            detail,
-            ("pickupOnly",),
-            ("isLocalPickupOnly",),
-            ("inStorePickupOnly",),
-            ("localPickupOnly",),
-        )
+        get_nested(detail, ("pickupOnly",), ("isLocalPickupOnly",), ("inStorePickupOnly",), ("localPickupOnly",))
     )
     shipping_opts = detail.get("shippingOptions")
     if not pickup_only and isinstance(shipping_opts, list):
@@ -359,6 +335,9 @@ def parse_detail_fields(detail: Dict[str, Any]) -> Dict[str, Any]:
         "weight_lbs": weight_lbs,
         "handling_fee": float(handling_fee or 0.0),
         "shipping_price": shipping_price,
+        "one_cent_flag": one_cent_flag,
+        "buy_now_price": float(buy_now_price or 0.0),
+        "is_bin": is_bin,
         "description": description,
         "condition": condition,
         "pickup_only_flag": pickup_only,
@@ -371,6 +350,49 @@ def fetch_item_detail(session: requests.Session, config: Dict[str, Any], item_id
     return parse_detail_fields(data) if data else {}
 
 
+def estimate_inbound_freight(
+    raw_ship: Optional[float],
+    one_cent_flag: bool,
+    weight_lbs: float,
+    seller_state: str,
+    config: Dict[str, Any],
+) -> Tuple[float, Optional[str]]:
+    """Return (inbound_shipping_usd, optional_fallback_flag).
+
+    Preserves true $0.01 penny-shipping promos only when explicitly flagged
+    or returned as ~0.01. Otherwise replaces missing/0.00 with realistic
+    weight + distance-zone estimate to Hanover, PA (17331).
+    """
+    if one_cent_flag:
+        return 0.01, None
+    if raw_ship is not None:
+        if 0.009 <= raw_ship <= 0.015:
+            return 0.01, None
+        if raw_ship > 0.05:
+            return round(float(raw_ship), 2), None
+
+    zones = config.get("shipping_zones_to_17331", {})
+    st = (seller_state or "").strip().upper()
+    if st in zones.get("zone_1_east", {}).get("states", []):
+        z = zones["zone_1_east"]
+        flag = "EST_FREIGHT_Z1_EAST"
+    elif st in zones.get("zone_2_midwest_south", {}).get("states", []):
+        z = zones["zone_2_midwest_south"]
+        flag = "EST_FREIGHT_Z2_MIDWEST"
+    elif st in zones.get("zone_3_noncontig", {}).get("states", []):
+        z = zones["zone_3_noncontig"]
+        flag = "EST_FREIGHT_Z3_AKHI"
+    elif st in zones.get("zone_3_west", {}).get("states", []):
+        z = zones["zone_3_west"]
+        flag = "EST_FREIGHT_Z3_WEST"
+    else:
+        z = zones.get("unknown_default", {"base_usd": 8.50, "per_lb_usd": 2.00})
+        flag = "EST_FREIGHT_FALLBACK"
+
+    est = float(z["base_usd"]) + max(0.5, float(weight_lbs)) * float(z["per_lb_usd"])
+    return round(est, 2), flag
+
+
 def get_ebay_oauth_token(session: requests.Session) -> Optional[str]:
     client_id = os.environ.get("EBAY_CLIENT_ID", "").strip()
     client_secret = os.environ.get("EBAY_CLIENT_SECRET", "").strip()
@@ -380,14 +402,8 @@ def get_ebay_oauth_token(session: requests.Session) -> Optional[str]:
     try:
         resp = session.post(
             "https://api.ebay.com/identity/v1/oauth2/token",
-            headers={
-                "Authorization": f"Basic {creds}",
-                "Content-Type": "application/x-www-form-urlencoded",
-            },
-            data={
-                "grant_type": "client_credentials",
-                "scope": "https://api.ebay.com/oauth/api_scope",
-            },
+            headers={"Authorization": f"Basic {creds}", "Content-Type": "application/x-www-form-urlencoded"},
+            data={"grant_type": "client_credentials", "scope": "https://api.ebay.com/oauth/api_scope"},
             timeout=20,
         )
         resp.raise_for_status()
@@ -447,16 +463,45 @@ def match_sub_lane(text_lower: str, config: Dict[str, Any]) -> Tuple[Optional[Di
     best_lane = None
     best_hits: List[str] = []
     for lane in config["sub_lanes"]:
-        hits = contains_any_keyword(text_lower, lane.get("maker_keywords", []))
-        if hits and len(hits) > len(best_hits):
+        maker_hits = contains_any_keyword(text_lower, lane.get("maker_keywords", []))
+        if lane.get("requires_positive_material_match"):
+            pos_hits = contains_any_keyword(text_lower, lane.get("positive_material_keywords", []))
+            if not pos_hits:
+                continue
+            combined = list(dict.fromkeys(pos_hits + maker_hits))
+        else:
+            combined = maker_hits
+
+        # Multi-item lot gate for specific budget brands like Imperial / Colonial / Opinel
+        if not combined and lane.get("require_lot_for_keywords"):
+            if ("lot" in text_lower or "collection" in text_lower):
+                lot_hits = contains_any_keyword(text_lower, lane["require_lot_for_keywords"])
+                if lot_hits:
+                    combined = lot_hits
+
+        if combined and len(combined) > len(best_hits):
             best_lane = lane
-            best_hits = hits
+            best_hits = combined
     return best_lane, best_hits
 
 
 def estimate_benchmark_resale(text_lower: str, lane: Dict[str, Any]) -> float:
     benchmarks = lane.get("conservative_resale_benchmarks_usd", {})
     default_val = float(lane.get("default_resale_usd", 75.0))
+
+    # Special rule: Victorinox requires 2+ Victorinox / 3+ lot or named Alox/SwissTool/SwissChamp for higher lot comp
+    if lane.get("id") == "victorinox_alox_lots":
+        if "swisstool" in text_lower:
+            return float(benchmarks.get("swisstool", 115))
+        if "alox" in text_lower:
+            return float(benchmarks.get("alox", 75))
+        if "swisschamp" in text_lower or "swiss champ" in text_lower:
+            return float(benchmarks.get("swisschamp", 70))
+        m_cnt = re.search(r"lot\s+of\s+(\d+)", text_lower)
+        if m_cnt and int(m_cnt.group(1)) >= 3 and "victorinox" in text_lower and "japan" not in text_lower:
+            return 90.0
+        return float(benchmarks.get("default", 48))
+
     for k, v in benchmarks.items():
         if k in ("default", "single"):
             continue
@@ -468,16 +513,24 @@ def estimate_benchmark_resale(text_lower: str, lane: Dict[str, Any]) -> float:
 
 
 def outbound_shipping_for_weight(weight_lbs: float, config: Dict[str, Any]) -> float:
-    tiers = config["channels"]["ebay"].get("weight_shipping_tiers_usd", [])
-    for t in tiers:
+    for t in config["channels"]["ebay"].get("weight_shipping_tiers_usd", []):
         if weight_lbs <= float(t["max_lbs"]):
             return float(t["cost_usd"])
-    return float(config["channels"]["ebay"].get("default_outbound_shipping_usd", 12.0))
+    return float(config["channels"]["ebay"].get("default_outbound_shipping_usd", 14.0))
 
 
 def is_local_seller(city: str, state: str, config: Dict[str, Any]) -> bool:
     allow_states = {s.upper() for s in config["buyer_profile"].get("local_pickup_allowlist_states", ["PA", "MD"])}
     return (state or "").strip().upper() in allow_states
+
+
+def determine_listing_type(raw_item: Dict[str, Any], detail: Dict[str, Any]) -> str:
+    if detail.get("is_bin") or to_bool(raw_item.get("isBuyNow")):
+        return "BIN"
+    raw_bin = to_float(raw_item.get("buyNowPrice"), 0.0) or 0.0
+    if raw_bin > 0 and to_int(raw_item.get("numBids"), 0) == 0 and to_bool(raw_item.get("isFixedPrice")):
+        return "BIN"
+    return "Auction"
 
 
 def evaluate_candidate(
@@ -505,20 +558,21 @@ def evaluate_candidate(
     if contains_any_keyword(combined_lower, config["exclusions"]["hard_exclude_keywords"]):
         return None
 
-    # 2) Sub-lane match (18 target lanes)
+    # 2) Sub-lane match
     lane, matched_kw = match_sub_lane(combined_lower, config)
 
     current_price = to_float(raw_item.get("currentPrice") or raw_item.get("minimumBid"), 0.0) or 0.0
     bids = to_int(raw_item.get("numBids"), 0)
     raw_ship = detail.get("shipping_price")
+    one_cent_flag = bool(detail.get("one_cent_flag")) or to_bool(raw_item.get("isOneCentShipping"))
     handling_fee = float(detail.get("handling_fee") or 0.0)
     weight_lbs = detail.get("weight_lbs")
 
-    # 3) $49.99 / 1¢-shipping bait filter unless brand is on target shortlist
+    # 3) $49.99 / 1c-shipping bait filter unless real target brand matched
     bait = config.get("bait_filter", {})
     if bait.get("enabled", True):
         is_bait_price = float(bait.get("bait_price_min_usd", 48.0)) <= current_price <= float(bait.get("bait_price_max_usd", 52.0))
-        is_one_cent_ship = raw_ship is not None and float(raw_ship) <= float(bait.get("one_cent_shipping_max_usd", 0.05))
+        is_one_cent_ship = one_cent_flag or (raw_ship is not None and 0.009 <= float(raw_ship) <= float(bait.get("one_cent_shipping_max_usd", 0.05)))
         if (is_bait_price or is_one_cent_ship) and not lane:
             return None
 
@@ -527,22 +581,25 @@ def evaluate_candidate(
 
     # 4) 15+ lb mixed binocular bulk trap unless premium optics brand matched
     bulk = config.get("bulk_traps", {})
-    max_bino_w = float(bulk.get("mixed_binocular_max_weight_lbs", 15.0))
     if (
         weight_lbs is not None
-        and weight_lbs >= max_bino_w
+        and weight_lbs >= float(bulk.get("mixed_binocular_max_weight_lbs", 15.0))
         and ("binocular" in combined_lower or "optics" in combined_lower)
         and not contains_any_keyword(combined_lower, bulk.get("premium_optics_override_keywords", []))
     ):
         return None
 
-    inbound_ship = float(raw_ship) if raw_ship is not None else float(lane.get("default_inbound_shipping_usd", 12.0))
     eff_weight = float(weight_lbs) if weight_lbs is not None else float(lane.get("default_weight_lbs", 1.5))
     seller_city = detail.get("seller_city", "")
     seller_state = detail.get("seller_state", "")
 
-    # 5) Risk flags & haircuts (capped at 65%)
+    # 5) Realistic inbound freight fallback (NEVER leave missing/0.00 unless true $0.01 promo)
+    inbound_ship, freight_flag = estimate_inbound_freight(raw_ship, one_cent_flag, eff_weight, seller_state, config)
+
+    # 6) Risk flags & haircuts (capped at 65%)
     risk_flags: List[str] = []
+    if freight_flag:
+        risk_flags.append(freight_flag)
     haircut_pct = 0.0
     severity_rank = 0
 
@@ -555,6 +612,7 @@ def evaluate_candidate(
                     risk_flags.append("LOCAL_PICKUP_PA_MD_OK")
                     inbound_ship = 0.0
                     handling_fee = 0.0
+                    risk_flags = [f for f in risk_flags if not f.startswith("EST_FREIGHT")]
                     severity_rank = max(severity_rank, 1)
                 else:
                     risk_flags.append("LOCAL_PICKUP_OUT_OF_AREA")
@@ -563,14 +621,11 @@ def evaluate_candidate(
         if hits:
             risk_flags.append(flag_name)
             haircut_pct += float(rf.get("resale_haircut_pct", 0.0))
-            if rf.get("severity") == "high":
-                severity_rank = max(severity_rank, 3)
-            elif rf.get("severity") == "medium":
-                severity_rank = max(severity_rank, 2)
+            severity_rank = max(severity_rank, 3 if rf.get("severity") == "high" else 2)
 
     haircut_pct = min(haircut_pct, float(config["ranking"].get("risk_haircut_cap", 0.65)))
 
-    # 6) Channel routing (eBay default; local pickup flagged for heavy microscopes when practical)
+    # 7) Channel routing
     channel = lane.get("preferred_channel", "ebay")
     if (
         lane.get("heavy_local_channel")
@@ -585,7 +640,7 @@ def evaluate_candidate(
     per_order_fee = float(ch_cfg["per_order_fee_usd"])
     outbound_ship = outbound_shipping_for_weight(eff_weight, config) if channel == "ebay" else 0.0
 
-    # 7) Resale estimate
+    # 8) Resale & Profit floor
     base_resale = float(ebay_comp) if ebay_comp else estimate_benchmark_resale(title_lower, lane)
     comp_source = "eBay Browse API (72% active)" if ebay_comp else "Config Benchmark"
     adj_resale = round(base_resale * (1.0 - haircut_pct), 2)
@@ -593,18 +648,28 @@ def evaluate_candidate(
     total_landed = current_price + inbound_ship + handling_fee
     selling_fees = round(adj_resale * fee_pct + per_order_fee, 2) if channel == "ebay" else 0.0
     net_profit = round(adj_resale - total_landed - selling_fees - outbound_ship, 2)
-    margin_pct = round(net_profit / adj_resale, 4) if adj_resale > 0 else 0.0
 
+    min_profit = float(config["ranking"].get("min_profit_usd", 15.0))
+    if net_profit < min_profit:
+        return None
+
+    margin_pct = round(net_profit / adj_resale, 4) if adj_resale > 0 else 0.0
     risk_level = "HIGH" if severity_rank >= 3 else ("MEDIUM" if severity_rank == 2 else "LOW")
     cat_name = raw_item.get("_source_category_name") or str(raw_item.get("_source_category_id") or "")
     seller_loc_str = ", ".join(x for x in (seller_city, seller_state) if x) or "Unknown"
+    listing_type = determine_listing_type(raw_item, detail)
 
     rationale_parts = [f"Matched {lane['label']} ({', '.join(matched_kw[:3])})"]
-    rationale_parts.append(f"Est. outbound ${outbound_ship:.2f} ({eff_weight:.1f} lb)" if channel == "ebay" else "Local PA/MD pickup ($0 fee/$0 ship)")
+    if freight_flag:
+        rationale_parts.append(f"Est. inbound ${inbound_ship:.2f} ({seller_state or '??'} zone)")
+    elif inbound_ship == 0.01:
+        rationale_parts.append("True 1¢ shipping promo")
+    if channel == "fb_marketplace_local":
+        rationale_parts.append("Local PA/MD pickup ($0 fee/$0 ship)")
+    else:
+        rationale_parts.append(f"Est. outbound ${outbound_ship:.2f} ({eff_weight:.1f} lb)")
     if haircut_pct > 0:
         rationale_parts.append(f"-{haircut_pct*100:.0f}% risk haircut")
-    if "LOCAL_PICKUP_OUT_OF_AREA" in risk_flags:
-        rationale_parts.append("WARNING: pickup outside PA/MD")
 
     return {
         "item_id": item_id,
@@ -613,6 +678,7 @@ def evaluate_candidate(
         "url": f"{SHOPGOODWILL_ORIGIN}/item/{item_id}",
         "sub_lane": lane["label"],
         "channel": "FB Marketplace (Local)" if channel == "fb_marketplace_local" else "eBay",
+        "listing_type": listing_type,
         "current_bid": round(current_price, 2),
         "bids": bids,
         "hours_left": hours_left if hours_left is not None else "",
@@ -654,6 +720,7 @@ def write_excel_digest(rows: List[Dict[str, Any]], output_path: str) -> None:
         "Item Title (Link)",
         "Sub-Lane",
         "Channel",
+        "Listing Type",
         "Current Bid",
         "Inbound Ship",
         "Handling",
@@ -679,7 +746,7 @@ def write_excel_digest(rows: List[Dict[str, Any]], output_path: str) -> None:
     tc = ws.cell(
         row=1,
         column=1,
-        value=f"ShopGoodwill Misc (113), Optics (447) & Pocket Knives (379) — {dt.datetime.now().strftime('%Y-%m-%d %H:%M')}",
+        value=f"ShopGoodwill Misc (113), Optics (447) & Pocket Knives (379) v2 — {dt.datetime.now().strftime('%Y-%m-%d %H:%M')}",
     )
     tc.font = Font(bold=True, size=13, color="FFFFFF")
     tc.fill = PatternFill("solid", fgColor="0F2942")
@@ -690,11 +757,11 @@ def write_excel_digest(rows: List[Dict[str, Any]], output_path: str) -> None:
     end_row = max(start_row, start_row + len(rows) - 1)
     ws.cell(row=2, column=1, value="Summary:")
     ws.cell(row=2, column=3, value=f'=COUNTA(C{start_row}:C{end_row})&" Qualifying Picks"')
-    ws.cell(row=2, column=6, value=f'=IF(COUNTA(C{start_row}:C{end_row})=0,0,AVERAGE(F{start_row}:F{end_row}))').number_format = "$#,##0.00"
-    ws.cell(row=2, column=9, value=f'=IF(COUNTA(C{start_row}:C{end_row})=0,0,SUM(I{start_row}:I{end_row}))').number_format = "$#,##0.00"
-    ws.cell(row=2, column=14, value=f'=IF(COUNTA(C{start_row}:C{end_row})=0,0,SUM(N{start_row}:N{end_row}))').number_format = "$#,##0.00"
-    ws.cell(row=2, column=15, value=f'=IF(COUNTA(C{start_row}:C{end_row})=0,0,AVERAGE(O{start_row}:O{end_row}))').number_format = "0.0%"
-    ws.cell(row=2, column=16, value=f'=COUNTIF(E{start_row}:E{end_row},"eBay")&" eBay / "&COUNTIF(E{start_row}:E{end_row},"FB Marketplace (Local)")&" FB"')
+    ws.cell(row=2, column=7, value=f'=IF(COUNTA(C{start_row}:C{end_row})=0,0,AVERAGE(G{start_row}:G{end_row}))').number_format = "$#,##0.00"
+    ws.cell(row=2, column=10, value=f'=IF(COUNTA(C{start_row}:C{end_row})=0,0,SUM(J{start_row}:J{end_row}))').number_format = "$#,##0.00"
+    ws.cell(row=2, column=15, value=f'=IF(COUNTA(C{start_row}:C{end_row})=0,0,SUM(O{start_row}:O{end_row}))').number_format = "$#,##0.00"
+    ws.cell(row=2, column=16, value=f'=IF(COUNTA(C{start_row}:C{end_row})=0,0,AVERAGE(P{start_row}:P{end_row}))').number_format = "0.0%"
+    ws.cell(row=2, column=17, value=f'=COUNTIF(F{start_row}:F{end_row},"Auction")&" Auc / "&COUNTIF(F{start_row}:F{end_row},"BIN")&" BIN"')
     for c in range(1, len(headers) + 1):
         cell = ws.cell(row=2, column=c)
         cell.fill = summary_fill
@@ -718,40 +785,41 @@ def write_excel_digest(rows: List[Dict[str, Any]], output_path: str) -> None:
         lc.font = link_font
         ws.cell(row=er, column=4, value=r["sub_lane"])
         ws.cell(row=er, column=5, value=r["channel"])
-        ws.cell(row=er, column=6, value=r["current_bid"]).number_format = "$#,##0.00"
-        ws.cell(row=er, column=7, value=r["inbound_ship"]).number_format = "$#,##0.00"
-        ws.cell(row=er, column=8, value=r["handling_fee"]).number_format = "$#,##0.00"
-        ws.cell(row=er, column=9, value=f"=SUM(F{er}:H{er})").number_format = "$#,##0.00"
-        ws.cell(row=er, column=10, value=r["est_resale"]).number_format = "$#,##0.00"
-        ws.cell(row=er, column=11, value=r["fee_pct"]).number_format = "0.0%"
+        ws.cell(row=er, column=6, value=r["listing_type"]).alignment = Alignment(horizontal="center")
+        ws.cell(row=er, column=7, value=r["current_bid"]).number_format = "$#,##0.00"
+        ws.cell(row=er, column=8, value=r["inbound_ship"]).number_format = "$#,##0.00"
+        ws.cell(row=er, column=9, value=r["handling_fee"]).number_format = "$#,##0.00"
+        ws.cell(row=er, column=10, value=f"=SUM(G{er}:I{er})").number_format = "$#,##0.00"
+        ws.cell(row=er, column=11, value=r["est_resale"]).number_format = "$#,##0.00"
+        ws.cell(row=er, column=12, value=r["fee_pct"]).number_format = "0.0%"
         ws.cell(
             row=er,
-            column=12,
-            value=f'=IF(E{er}="eBay",ROUND(J{er}*K{er}+{r["per_order_fee"]:.2f},2),0)',
+            column=13,
+            value=f'=IF(E{er}="eBay",ROUND(K{er}*L{er}+{r["per_order_fee"]:.2f},2),0)',
         ).number_format = "$#,##0.00"
-        ws.cell(row=er, column=13, value=r["outbound_ship"]).number_format = "$#,##0.00"
-        npc = ws.cell(row=er, column=14, value=f"=ROUND(J{er}-I{er}-L{er}-M{er},2)")
+        ws.cell(row=er, column=14, value=r["outbound_ship"]).number_format = "$#,##0.00"
+        npc = ws.cell(row=er, column=15, value=f"=ROUND(K{er}-J{er}-M{er}-N{er},2)")
         npc.number_format = "$#,##0.00"
         npc.font = Font(bold=True, size=10)
-        ws.cell(row=er, column=15, value=f"=IF(J{er}>0,N{er}/J{er},0)").number_format = "0.0%"
-        ws.cell(row=er, column=16, value=r["bids"]).alignment = Alignment(horizontal="right")
-        ws.cell(row=er, column=17, value=r["hours_left"]).alignment = Alignment(horizontal="right")
-        ws.cell(row=er, column=18, value=r["weight_lbs"]).alignment = Alignment(horizontal="right")
-        ws.cell(row=er, column=19, value=r["seller_location"])
+        ws.cell(row=er, column=16, value=f"=IF(K{er}>0,O{er}/K{er},0)").number_format = "0.0%"
+        ws.cell(row=er, column=17, value=r["bids"]).alignment = Alignment(horizontal="right")
+        ws.cell(row=er, column=18, value=r["hours_left"]).alignment = Alignment(horizontal="right")
+        ws.cell(row=er, column=19, value=r["weight_lbs"]).alignment = Alignment(horizontal="right")
+        ws.cell(row=er, column=20, value=r["seller_location"])
 
-        rc = ws.cell(row=er, column=20, value=r["risk_level"])
+        rc = ws.cell(row=er, column=21, value=r["risk_level"])
         rc.alignment = Alignment(horizontal="center")
         rc.fill = low_fill if r["risk_level"] == "LOW" else (med_fill if r["risk_level"] == "MEDIUM" else high_fill)
 
-        ws.cell(row=er, column=21, value=r["risk_flags"])
-        ws.cell(row=er, column=22, value=r["liquidity"])
-        ws.cell(row=er, column=23, value=r["comp_source"])
-        ws.cell(row=er, column=24, value=r["rationale"])
+        ws.cell(row=er, column=22, value=r["risk_flags"])
+        ws.cell(row=er, column=23, value=r["liquidity"])
+        ws.cell(row=er, column=24, value=r["comp_source"])
+        ws.cell(row=er, column=25, value=r["rationale"])
 
     widths = {
-        1: 6, 2: 18, 3: 44, 4: 30, 5: 20, 6: 12, 7: 12, 8: 10, 9: 16,
-        10: 12, 11: 8, 12: 12, 13: 13, 14: 14, 15: 10, 16: 7, 17: 10,
-        18: 10, 19: 18, 20: 11, 21: 26, 22: 18, 23: 24, 24: 48,
+        1: 6, 2: 18, 3: 44, 4: 32, 5: 20, 6: 12, 7: 12, 8: 12, 9: 10, 10: 16,
+        11: 12, 12: 8, 13: 12, 14: 13, 15: 14, 16: 10, 17: 7, 18: 10,
+        19: 10, 20: 18, 21: 11, 22: 28, 23: 18, 24: 24, 25: 50,
     }
     for ci, w in widths.items():
         ws.column_dimensions[get_column_letter(ci)].width = w
@@ -762,15 +830,14 @@ def write_excel_digest(rows: List[Dict[str, Any]], output_path: str) -> None:
     ws2.append(["Setting", "Value"])
     ws2.cell(row=1, column=1).font = Font(bold=True)
     ws2.cell(row=1, column=2).font = Font(bold=True)
-    ws2.append(["Categories Scanned", "113 (Misc), 447 (Binoculars & Optics), 379 (Pocket Knives)"])
-    ws2.append(["Sub-Lanes", "18 high-value knife, optics & misc sleeper targets"])
+    ws2.append(["Version", "v2 (zone freight fallback, expanded 19 sub-lanes, Listing Type)"])
+    ws2.append(["Categories Scanned", "379 (6p), 447 (15p), 113 (15p)"])
+    ws2.append(["Inbound Freight Fallback", "Zone 1 East / Zone 2 Midwest / Zone 3 West to 17331 (preserves true 1¢ promos)"])
+    ws2.append(["Min Net Profit Floor", "$15.00 (drops negative/low-return rows)"])
     ws2.append(["Ranking Metric", "Net Profit ($) descending"])
     ws2.append(["eBay Fee", "13.6% + $0.40/order"])
-    ws2.append(["Heavy Microscope Local Flag", "PA/MD sellers, 14+ lbs -> FB Marketplace (0% fee)"])
-    ws2.append(["Bait Filter", "$49.99 / 1c-shipping skipped unless target brand matched"])
-    ws2.append(["Ending Soon Filter", "Excludes auctions ending in < 1.0 hour"])
     ws2.column_dimensions["A"].width = 28
-    ws2.column_dimensions["B"].width = 56
+    ws2.column_dimensions["B"].width = 62
 
     wb.save(output_path)
 
@@ -781,7 +848,7 @@ def run_scanner(config_path: str, output_dir: str = ".") -> str:
     session.headers.update(DEFAULT_HEADERS)
 
     raw_items = fetch_listings_multi_category(session, config)
-    print(f"[INFO] Pass 1 complete: {len(raw_items)} unique listings across categories {config['source']['category_ids']}.")
+    print(f"[INFO] Pass 1 complete: {len(raw_items)} unique listings fetched.")
 
     min_hours = float(config["source"].get("min_hours_remaining", 1.0))
     hard_excludes = config["exclusions"]["hard_exclude_keywords"]
@@ -800,17 +867,17 @@ def run_scanner(config_path: str, output_dir: str = ".") -> str:
         if lane:
             candidates.append(item)
 
-    max_enrich = int(config["source"].get("max_detail_enrichments", 110))
-    delay = float(config["source"].get("request_delay_seconds", 0.45))
+    max_enrich = int(config["source"].get("max_detail_enrichments", 260))
+    delay = float(config["source"].get("request_delay_seconds", 0.35))
     candidates = candidates[:max_enrich]
-    print(f"[INFO] Pass 2: enriching {len(candidates)} shortlisted candidates.")
+    print(f"[INFO] Pass 2: enriching {len(candidates)} shortlisted candidates (cap {max_enrich}).")
 
     ebay_token = get_ebay_oauth_token(session) if config.get("ebay_api", {}).get("enabled_if_credentials_present", True) else None
     print("[INFO] eBay Browse API enabled." if ebay_token else "[INFO] Using config benchmarks ($0 cost).")
 
     evaluated: List[Dict[str, Any]] = []
     ebay_q = 0
-    max_ebay_q = int(config.get("ebay_api", {}).get("max_queries_per_run", 40))
+    max_ebay_q = int(config.get("ebay_api", {}).get("max_queries_per_run", 60))
 
     for idx, item in enumerate(candidates, start=1):
         item_id = item.get("itemId") or item.get("id")
@@ -818,9 +885,7 @@ def run_scanner(config_path: str, output_dir: str = ".") -> str:
         ebay_comp = None
         if ebay_token and ebay_q < max_ebay_q:
             ebay_comp = query_ebay_comp(
-                session,
-                ebay_token,
-                strip_html(item.get("title") or ""),
+                session, ebay_token, strip_html(item.get("title") or ""),
                 discount_factor=float(config["ebay_api"].get("active_listing_discount_factor", 0.72)),
                 min_sample_size=int(config["ebay_api"].get("min_sample_size", 3)),
             )
@@ -828,8 +893,8 @@ def run_scanner(config_path: str, output_dir: str = ".") -> str:
         row = evaluate_candidate(item, detail, config, ebay_comp=ebay_comp)
         if row:
             evaluated.append(row)
-        if idx % 15 == 0:
-            print(f"[INFO] Enriched {idx}/{len(candidates)} candidates...")
+        if idx % 20 == 0:
+            print(f"[INFO] Enriched {idx}/{len(candidates)} candidates ({len(evaluated)} passing)...")
         time.sleep(delay)
 
     evaluated.sort(key=lambda r: r["net_profit_sort"], reverse=True)
@@ -843,7 +908,7 @@ def run_scanner(config_path: str, output_dir: str = ".") -> str:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="ShopGoodwill Misc/Optics/Knives read-only scanner")
+    parser = argparse.ArgumentParser(description="ShopGoodwill Misc/Optics/Knives read-only scanner v2")
     parser.add_argument("--config", default="misc_config.json", help="Path to config JSON")
     parser.add_argument("--output-dir", default=".", help="Directory for output .xlsx")
     args = parser.parse_args()
